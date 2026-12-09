@@ -1,8 +1,8 @@
 # Runbook: Диск заполнен
 
-**Симптом:** Оповещение `DiskSpaceCritical` (>95%) или `DiskSpaceWarning` (>85%). Сервисы могут падать с ошибками записи.
+**Симптом:** Оповещение `DiskSpaceCritical` (свободно менее 5%) или `DiskSpaceLow` (свободно менее 15%). Сервисы могут падать с ошибками записи.
 
-**Severity:** P1 при >95%, P2 при >85%.
+**Severity:** P1 при `DiskSpaceCritical`, P2 при `DiskSpaceLow`.
 
 ---
 
@@ -32,12 +32,11 @@ docker system df
 # Удалить остановленные контейнеры, неиспользуемые образы, кеш сборки
 docker system prune -f
 
-# Если всё ещё критично — удалить и тома без владельцев
-docker system prune --volumes -f
-
 # Проверить освобождённое место
 df -h /var/lib/docker
 ```
+
+> **Не запускайте** `docker system prune --volumes` во время инцидента. Команда удаляет все тома, не подключённые к работающим контейнерам, — в том числе тома баз данных остановленных сейчас сервисов. Просмотрите `docker volume ls -f dangling=true` и удаляйте тома по одному, только когда точно знаете, что в них.
 
 ### Вариант B: Harbor GC
 
@@ -83,20 +82,21 @@ find /tmp /opt -name "*.tar.gz" -mtime +7 -delete 2>/dev/null
 # 1. Настроить политики хранения Harbor (если не настроены)
 bash setup-harbor-retention.sh
 
-# 2. Настроить ротацию журналов Docker
-cat >> /etc/docker/daemon.json << 'EOF'
-{
-  "log-opts": {
-    "max-size": "100m",
-    "max-file": "5"
-  }
-}
-EOF
-systemctl restart docker
+# 2. Настроить ротацию журналов Docker.
+#    Отредактируйте копию daemon.json так, чтобы в ней были:
+#      "log-driver": "json-file",
+#      "log-opts": { "max-size": "100m", "max-file": "5" }
+#    Никогда не дописывайте в /etc/docker/daemon.json через «cat >>» — второй
+#    JSON-объект делает файл некорректным, и dockerd не запустится.
+cp /etc/docker/daemon.json ./daemon.json
+vi ./daemon.json
+bash apply-daemon-config.sh ./daemon.json    # проверка, резервная копия, применение (раздел 2.3)
 
-# 3. Добавить задание cron для регулярной очистки
-echo "0 2 * * 0 /opt/scripts/harbor-gc.sh" >> /etc/crontab
+# 3. Добавить задание cron для регулярной очистки (в /etc/crontab нужно поле пользователя)
+echo "0 2 * * 0 root /opt/scripts/harbor-gc.sh" >> /etc/crontab
 ```
+
+Настройки ротации журналов действуют только для контейнеров, созданных после изменения; затронутые контейнеры нужно пересоздать.
 
 ---
 
@@ -106,8 +106,8 @@ echo "0 2 * * 0 /opt/scripts/harbor-gc.sh" >> /etc/crontab
 # Шаг 1: определить том
 lsblk
 
-# Шаг 2: расширить (если LVM)
-lvextend -L +50G /dev/vg0/data && resize2fs /dev/vg0/data
+# Шаг 2: расширить том и файловую систему одной командой (LVM; подходит для XFS и ext4)
+lvextend -r -L +50G /dev/vg0/data
 
 # Шаг 3: проверить
 df -h
@@ -118,7 +118,7 @@ df -h
 ## 5. Критерий разрешения
 
 - `df -h` показывает <80% на проблемном диске
-- Оповещение `DiskSpaceCritical`/`DiskSpaceWarning` закрылось
+- Оповещение `DiskSpaceCritical`/`DiskSpaceLow` закрылось
 - `predict_linear` в Grafana показывает >30 дней до исчерпания
 
 ---

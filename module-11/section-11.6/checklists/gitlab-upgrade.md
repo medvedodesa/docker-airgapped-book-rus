@@ -17,6 +17,7 @@
 ## Непосредственно перед обновлением
 
 - [ ] Создать полную резервную копию: `gitlab-backup create`
+- [ ] Сохранить `/etc/gitlab/gitlab.rb` и `/etc/gitlab/gitlab-secrets.json` (в `gitlab-backup` они не входят)
 - [ ] Убедиться что резервная копия завершилась: `ls -la /var/opt/gitlab/backups/`
 - [ ] Записать текущую версию: `gitlab-rake gitlab:env:info | grep version`
 - [ ] Проверить состояние сервисов: `gitlab-ctl status`
@@ -44,7 +45,7 @@
 
 - [ ] Остановить GitLab: `gitlab-ctl stop`
 - [ ] Установить предыдущую версию пакета
-- [ ] Восстановить резервную копию: `gitlab-backup restore BACKUP=<дата>`
+- [ ] Восстановить резервную копию: `gitlab-backup restore BACKUP=<дата>`, а также `gitlab.rb` и `gitlab-secrets.json`
 - [ ] Проверить: `gitlab-ctl start && gitlab-rake gitlab:check`
 
 ## Завершение
